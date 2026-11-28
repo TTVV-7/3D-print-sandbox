@@ -23,6 +23,9 @@ import numpy as np
 EXTRUDER = {"#0b1424": 1, "#ffd23f": 2, "#2b7de0": 3, "#ffffff": 4, "#8cc4ff": 4}
 NAMES = {"#0b1424": "Navy", "#ffd23f": "Yellow", "#2b7de0": "Blue", "#ffffff": "White", "#8cc4ff": "Light blue"}
 APP = "BambuStudio-01.08.04.51"
+# Slicer settings each object carries, the way Bambu Studio saves an object's own settings
+# (Process > Objects): a slower top surface, which these flat tops show off.
+SETTINGS = {"top_surface_speed": "30"}
 CORE = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
 PROD = "http://schemas.microsoft.com/3dmanufacturing/production/2015/06"
 BBS = "http://schemas.bambulab.com/package/2021"
@@ -65,7 +68,9 @@ def write(path, objects, cols=4, gap=8.0):
         items.append(f'<item objectid="{pid}" p:UUID="{_uuid(30000 + pid)}" transform="1 0 0 0 1 0 0 0 1 {x:.4f} {y:.4f} 0"/>')
         config.append(f'  <object id="{pid}">\n'
                       f'    <metadata key="name" value={quoteattr(name)}/>\n'
-                      f'    <metadata key="extruder" value="1"/>\n' + "".join(parts) + '  </object>\n')
+                      f'    <metadata key="extruder" value="1"/>\n'
+                      + "".join(f'    <metadata key="{k}" value="{v}"/>\n' for k, v in SETTINGS.items())
+                      + "".join(parts) + '  </object>\n')
         pid += 1
 
     head = (f'<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="{CORE}" '

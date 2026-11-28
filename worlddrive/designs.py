@@ -383,7 +383,7 @@ DESIGNS = [
      dict(size=80, backing="rounded", border=3.0, ring="hole", ring_at="left",
           nfc=False, back="none")),
     ("wd_coaster_mark", "mark",
-     dict(size=100, thick=4.0, backing="circle", border=8.0, ring="none",
+     dict(size=90, thick=4.0, backing="circle", border=8.0, ring="none",
           nfc=False, back="none")),
     # The site's current mark itself as the coaster (art/mark_logo.svg, traced from it by
     # trace_mark.py): die-cut to the globe, the road and the orbit ring, no disc. The globe
@@ -393,7 +393,7 @@ DESIGNS = [
      dict(size=110, thick=3.6, backing="outline", border=2.5, ring="none",
           nfc=False, back="none", rises={"primary": 1.2, "pattern": 1.2})),
     ("wd_coaster_badge", "badge",
-     dict(size=100, thick=4.0, backing="circle", border=1.0, ring="none",
+     dict(size=90, thick=4.0, backing="circle", border=1.0, ring="none",
           nfc=False, back="none")),
 ]
 

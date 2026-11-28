@@ -12,10 +12,10 @@ The parts are made by `src/logocard.py`, the same code as the NFC logo cards.
 | `wd_mark_keychain` | The globe-and-road mark, die-cut, with a ring tab | 45 × 45 × 3 mm |
 | `wd_mark_keychain_nfc` | The same, 50 mm, two halves with a 25 mm NTAG sticker glued between them. Write `https://worlddrive.app` to the tag and a tap opens the game. Tap arcs on the back | 50 × 49 × 3 mm |
 | `wd_wordmark_keychain` | The mark plus WORLD / DRIVE on a rounded tag, ring hole on the left | 80 × 35 × 3 mm |
-| `wd_coaster_mark` | The mark on a plain navy disc | Ø100 × 4 mm |
+| `wd_coaster_mark` | The mark on a plain navy disc | Ø90 × 4 mm |
 | `wd_logo_keychain` | The site's current mark as a keychain in relief: the ocean lowest, the continents a step above it, the road lifted off the world, its lane dashes standing up out of it, and the car above them, with its windows set into its top ([side view](previews/wd_logo_keychain_side.png)). Steps 0.4 / 0.8 / 1.2 / 1.5 / 1.8 mm over a 3 mm body (`RELIEF` in `designs.py`). Ring tab top left. Print it **back down** | 55 × 54 × 4.8 mm |
 | `wd_coaster_logo` | The site's current mark as the coaster: the globe with its continents, the road down the front of it with the car, and the orbit ring, die-cut to that shape. The globe stands 1.2 mm above the road and keylines, so the mug sits on it ([side view](previews/wd_coaster_logo_side.png)). Print it **back down** (as exported), not face down: the raised globe is the top | 110 × 107 × 4.8 mm |
-| `wd_coaster_badge` | WORLD DRIVE over the top, worlddrive.app underneath, yellow rim | Ø100 × 4 mm |
+| `wd_coaster_badge` | WORLD DRIVE over the top, worlddrive.app underneath, yellow rim | Ø90 × 4 mm |
 
 ## Colours: four filaments, one AMS
 
@@ -106,11 +106,13 @@ any slicer.
 | `globe` | a globe's meridians and parallels, tilted like the logo |
 
 Each one comes plain (`wd_infill_<pattern>`) or with the bold World Drive
-mark on a solid 44 mm disc in the middle (`wd_infill_<pattern>_logo`).
+mark in a round space in the middle (`wd_infill_<pattern>_logo`): no walls
+there, a thin round wall at its edge, and the mark down on the floor, its globe,
+road and car standing 0.6 mm off it, so a glass only ever rests on the walls.
 `wd_infill_set.3mf` and `wd_infill_set_logo.3mf` have all four laid out 2 × 2
 on one plate (206 × 206 mm).
 
-- Ø100 mm, 3.2 mm tall: a 0.8 mm floor with walls 2.4 mm high on it, about
+- Ø90 mm (under most glasses and mugs, with room round them), 3.2 mm tall: a 0.8 mm floor with walls 2.4 mm high on it, about
   14 g of PETG (16 g with the logo). They were 4.8 mm (1.2 + 3.6) and 21–26 g.
 - The walls are 0.9 mm, two lines of a 0.4 mm nozzle. Anywhere two walls
   would be closer than 1.2 mm (a slot that prints as a smear rather than a
@@ -131,3 +133,7 @@ on one plate (206 × 206 mm).
 Edit the numbers at the top of `infill_coasters.py` (`D`, `BASE`, `HEIGHT`,
 `WALL`, `RIM`) to change the size. A new pattern is a function returning
 shapely lines, plus one line in `PATTERNS`.
+
+Every object in the 3MFs carries a slower top surface (30 mm/s,
+`bambu3mf.SETTINGS`), saved as Bambu Studio saves an object's own settings, so
+the flat tops come out cleaner.

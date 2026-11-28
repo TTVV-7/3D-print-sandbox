@@ -36,14 +36,14 @@ import render      # noqa: E402
 import designs     # noqa: E402
 import logocard    # noqa: E402
 
-D = 100.0          # coaster diameter
+D = 90.0           # coaster diameter: under most glasses and mugs with room round them
 BASE = 0.8         # solid floor: four 0.2 mm layers
 HEIGHT = 3.2       # overall; the walls stand 2.4 mm proud of the floor (about 14 g, 16 with the logo)
 RIM = 2.4          # rim width
 WALL = 0.9         # pattern wall: two lines of a 0.4 mm nozzle
 MIN_GAP = 1.2      # walls closer than this are merged into one solid band
-MEDAL = 22.0       # radius of the solid centre disc on the branded ones
-INLAY = 0.6        # depth of the logo's colours in that disc
+MEDAL = 19.0       # radius of the round space for the logo on the branded ones
+RELIEF = 0.6       # how far the logo's colours stand up off the floor
 CIRCLE = 32        # quarter-circle segments: 128 points round the rim
 TOLERANCE = 0.05   # mm a simplified curve may stray from the true one (a line is 0.4)
 
@@ -169,29 +169,33 @@ def coaster(pattern, branded=False):
     walls = walls.intersection(inner).simplify(TOLERANCE / 2)
     keep = [disc.difference(inner), walls]
     if branded:
+        # the logo's round space: no walls in it, so the logo sits down on the floor and a
+        # glass only ever stands on the walls
         medal = Point(0, 0).buffer(MEDAL, CIRCLE)
-        keep[1] = walls.difference(medal.buffer(1.6))   # an open moat round it
-        keep.append(medal)
+        keep[1] = walls.difference(medal.buffer(1.6))
+        # and a wall round it, so its edge is a clean circle, not cut-open cells
+        keep.append(medal.buffer(1.6 + WALL, CIRCLE).difference(medal.buffer(1.6, CIRCLE)))
     walls = unary_union(keep)
 
     by_slot = {"body": [disc], "pattern": [], "primary": [], "secondary": []}
     layers = [("body", [disc], 0.0, BASE)]
-    top = HEIGHT - (INLAY if branded else 0.0)
-    layers.append(("pattern", [walls], BASE, top - BASE))
+    layers.append(("pattern", [walls], BASE, HEIGHT - BASE))
     if branded:
+        # The mark on the floor in the middle: its globe, road and car stand RELIEF above the
+        # navy floor, which is the dark between them, well under the walls' tops. It's
+        # scaled to fit inside the round space (the road's ends too), not just its box.
         m = designs.mark("bold")          # every line two nozzle passes wide
         allm = unary_union(list(m.values()))
         x0, y0, x1, y1 = allm.bounds
-        s = 2 * (MEDAL - 2.2) / max(x1 - x0, y1 - y0)
         c = ((x0 + x1) / 2, (y0 + y1) / 2)
+        far = max(Point(c).distance(Point(p)) for g in getattr(allm, "geoms", [allm])
+                  for p in g.exterior.coords)
+        s = (MEDAL - 1.0) / far
         m = {k: affinity.scale(affinity.translate(v, -c[0], -c[1]), s, s, origin=(0, 0)).simplify(TOLERANCE)
              for k, v in m.items()}
-        face = Point(0, 0).buffer(MEDAL, CIRCLE)
-        art = unary_union(list(m.values()))
-        layers.append(("body", [face.difference(art)], top, INLAY))
-        layers.append(("primary", [m[designs.BLUE]], top, INLAY))
-        layers.append(("pattern", [m[designs.YELLOW]], top, INLAY))
-        layers.append(("secondary", [m[designs.WHITE]], top, INLAY))
+        layers.append(("primary", [m[designs.BLUE]], BASE, RELIEF))
+        layers.append(("pattern", [m[designs.YELLOW]], BASE, RELIEF))
+        layers.append(("secondary", [m[designs.WHITE]], BASE, RELIEF))
 
     meshes = {k: [] for k in by_slot}
     for slot, geoms, z0, t in layers:
