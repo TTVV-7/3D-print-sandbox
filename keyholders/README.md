@@ -37,17 +37,22 @@ gets its own walls from the slicer, which stiffens the tooth.
 
 ## Artwork: a drawing of itself
 
+Spans the side plate can't show whole are split at a datum, the heel's
+centre, the way a real drawing does it. That way every arrow lands on the
+feature it measures. The contour-line version from before is still there:
+`BUCKET_ART=topo`.
+
 Every flat face carries part of an engineering drawing of the bucket, and
 every number on it is a real dimension:
 
 | Where | What (black on yellow unless noted) |
 |---|---|
 | Back wall | **SWC** monogram and SOUTHWEST CONTRACTING, 140 inside width, 104 keyhole spacing with centre marks, Ø9 callout |
-| Side plates | side elevation: 80 high, 58 deep, R26 heel with centre lines, 58° mouth angle |
+| Side plates | side elevation: R26 heel with centre lines, 32 heel centre to cutting edge, 54 heel centre to top, 58° mouth angle |
 | Top | a ruler across the full 150 mm width |
 | Side plates' front edges | ticks every 5 mm |
 | Cutting-edge plate | **yellow on black**: 31 tooth pitch, Ø2 PIN, 9 THK, 15° TILT, 5 PLCS |
-| Underneath | title block: SWC, EXCAVATOR BUCKET KEY HOLDER, SCALE 1:1, DWG KH-02 REV B |
+| Underneath | title block: SWC, EXCAVATOR BUCKET KEY HOLDER, SCALE 1:1, DWG KH-02 REV C |
 
 ![front](bucket_front.png) ![side](bucket_side.png)
 ![top](bucket_top.png) ![under](bucket_under.png)
@@ -69,8 +74,10 @@ far more. At 0.2 mm the 0.6 mm inlays are exactly 3 layers.
 ## Posting it (MakerWorld, Snapmaker, Printables)
 
 `python3 keyholders/release.py` builds `keyholders/release/`. There's a
-`swc/` folder with the SWC branding and a `plain/` folder (KEYS / DIG IN.
-HANG ON.) for a public listing. Each folder has:
+folder for each branding (SWC, or KEYS / DIG IN. HANG ON. for a public
+listing) in each artwork style: `swc-drawing/`, `swc-topo/`,
+`plain-drawing/`, `plain-topo/`. Set `BUCKET_ART=topo` to build the
+contour-line version on its own. Each folder has:
 
 - a **Standard** 3MF (4 walls, 20% gyroid) and a **Strong** 3MF (6 walls,
   40% gyroid, teeth and edge plate solid), with the settings saved as

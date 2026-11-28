@@ -24,6 +24,9 @@ OPTIONS = {
     "strong": dict(settings=dict(walls=6, infill=40, pattern="gyroid", top=6, bottom=5), parts=[None, dict(infill=100)]),
 }
 
+# artwork: "drawing" (a dimensioned shop drawing of itself) or "topo" (contour lines)
+ARTS = ("drawing", "topo")
+
 VIEWS = {"cover": (-55, 25), "front": (-88, 8), "side": (-5, 10), "top": (-90, 80), "under": (-90, -80)}
 BG = (244, 243, 239)
 
@@ -41,16 +44,16 @@ def framed(src, dst, size=(1600, 1200)):
     canvas.save(dst, optimize=True)
 
 
-def build(variant):
+def build(variant, art):
     logo, tagline = VARIANTS[variant]
-    os.environ["BUCKET_LOGO"], os.environ["BUCKET_TAGLINE"] = logo, tagline
+    os.environ["BUCKET_LOGO"], os.environ["BUCKET_TAGLINE"], os.environ["BUCKET_ART"] = logo, tagline, art
     ns = runpy.run_path(os.path.join(HERE, "make_bucket.py"), run_name="release")
     parts = ns["parts"]
-    d = os.path.join(OUT, variant); os.makedirs(os.path.join(d, "stl"), exist_ok=True)
+    d = os.path.join(OUT, f"{variant}-{art}"); os.makedirs(os.path.join(d, "stl"), exist_ok=True)
     os.makedirs(os.path.join(d, "images"), exist_ok=True)
-    base = f"excavator-bucket-key-holder_{variant}"
+    base = f"excavator-bucket-key-holder_{variant}-{art}"
     for opt, o in OPTIONS.items():
-        write_3mf(parts, os.path.join(d, f"{base}_{opt}.3mf"), f"Excavator bucket key holder ({logo}, {opt})",
+        write_3mf(parts, os.path.join(d, f"{base}_{opt}.3mf"), f"Excavator bucket key holder ({logo}, {art}, {opt})",
                   settings=o["settings"], part_settings=o["parts"])
     yellow, black = parts[0][2], parts[1][2]
     yellow.export(os.path.join(d, "stl", f"{base}_yellow.stl"))
@@ -61,10 +64,13 @@ def build(variant):
         preview(parts, tmp, azim=az, elev=el)
         framed(tmp, os.path.join(d, "images", f"{base}_{name}.png"))
     os.remove(tmp)
-    print(variant, "done:", sorted(os.listdir(d)))
+    print(variant, art, "done:", sorted(os.listdir(d)))
 
 
 if __name__ == "__main__":
-    shutil.rmtree(OUT, ignore_errors=True)
+    for f in os.listdir(OUT) if os.path.isdir(OUT) else []:      # keep LISTING.md, rebuild the packs
+        if os.path.isdir(os.path.join(OUT, f)):
+            shutil.rmtree(os.path.join(OUT, f))
     for v in VARIANTS:
-        build(v)
+        for a in ARTS:
+            build(v, a)

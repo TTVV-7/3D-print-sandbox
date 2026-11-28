@@ -1,8 +1,17 @@
 # Listing copy: Excavator Bucket Key Holder
 
-Paste this into MakerWorld, Snapmaker's model site, or Printables. There are two
-versions. `swc/` carries the SWC / Southwest Contracting branding. `plain/` says
-KEYS / DIG IN. HANG ON. and works for a public listing without the company name.
+Paste this into MakerWorld, Snapmaker's model site, or Printables. There are four
+packs: two artwork styles, each in two brandings.
+
+| Pack | Artwork | Branding |
+|---|---|---|
+| `swc-drawing/` | marked up like an engineering drawing | SWC / Southwest Contracting |
+| `swc-topo/` | topographic contour lines | SWC / Southwest Contracting |
+| `plain-drawing/` | engineering drawing | KEYS / DIG IN. HANG ON. |
+| `plain-topo/` | contour lines | KEYS / DIG IN. HANG ON. |
+
+The SWC packs carry the company branding. The plain packs say
+KEYS / DIG IN. HANG ON. and work for a public listing without the company name.
 
 ---
 
@@ -29,9 +38,11 @@ tooth also has a 2 mm channel down its middle. Push in a 2 mm nail, or a
 piece of 1.75 mm filament with a drop of super glue, for a steel- or
 filament-reinforced tooth.
 
-**A drawing of itself.** Every flat face is marked up like a shop drawing,
+**Two looks.** *Drawing:* every flat face is marked up like a shop drawing. *Topo:* black contour lines run over the yellow and yellow over the black, like a site survey.
+
+**A drawing of itself (drawing version).** Every flat face is marked up like a shop drawing,
 and every number is a real dimension of the part:
-- The side elevation is dimensioned on each side plate: 80 high, 58 deep, R26 heel, 58° mouth.
+- The side elevation is dimensioned on each side plate, the way a real drawing does it: R26 heel, 32 from the heel centre to the cutting edge (26 + 32 = 58 deep), 54 from the heel centre to the top (26 + 54 = 80 high), and the 58° mouth.
 - A ruler runs across the top, with 5 mm ticks up the front edges.
 - The back wall shows the 140 inside width and the 104 keyhole spacing.
 - The tooth pitch and notes are in yellow on the black edge plate.

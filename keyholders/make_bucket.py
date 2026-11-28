@@ -34,8 +34,9 @@ Branding: an engineering drawing on the part itself
 ---------------------------------------------------
 * Back wall: the SWC monogram and SOUTHWEST CONTRACTING, the inside width
   (140), the keyhole spacing (104) with centre marks, and a 9 mm diameter callout.
-* Side plates: the side elevation dimensioned on the part: height 80, depth 58,
-  the R26 heel with its centre lines, and the 58 degree mouth angle.
+* Side plates: the side elevation dimensioned on the part: the R26 heel with its
+  centre lines, 32 from its centre to the cutting edge, 54 from it to the top,
+  and the 58 degree mouth angle.
 * Top: a ruler across the full 150 mm width.
 * Side plates' front edges: tick marks every 5 mm up the mouth line.
 * Cutting-edge plate, in yellow on black: the 31 mm tooth pitch, and notes
@@ -56,11 +57,12 @@ from shapely.geometry import Polygon, LineString, box as sbox
 from shapely.ops import unary_union
 from shapely import affinity
 
-from common import hull, u, d, x_, side_prism, keyhole, write_3mf, report, preview
+from common import hull, u, d, x_, side_prism, keyhole, write_3mf, report, preview, SCREW_HEAD
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "src"))
 import drafting as df  # noqa: E402
+import topo  # noqa: E402
 
 
 # --- shape -------------------------------------------------------------------
@@ -88,6 +90,8 @@ LOGO = os.environ.get("BUCKET_LOGO", "SWC")                      # big lettering
 LOGO_H = 22                 # cap height of the monogram
 TAGLINE = os.environ.get("BUCKET_TAGLINE", "SOUTHWEST CONTRACTING")
 TAGLINE_H = 4.2
+ART = os.environ.get("BUCKET_ART", "drawing")   # "drawing": dimensioned like a shop drawing; "topo": contour lines
+SEED = 42                   # topo only: change for a different hill
 
 YELLOW = (0xF2, 0xB7, 0x05)
 BLACK = (0x22, 0x22, 0x22)
@@ -204,93 +208,124 @@ X, Y, Z = np.eye(3)
 INLAY_V = 0.8      # faces that stand upright in the print get a bit more, so each layer's sliver of colour is printable
 art_black = []
 
-# --- back wall, inside face (z = T): logo, keyholes, overall width -----------
+# --- back wall, inside face (z = T) ---------------------------------------------
 # view: x right, y up, as you face the bucket on the wall
 logo = df.text(LOGO, LOGO_H, (0, 56), tracking=0.04, max_w=2*(KEYHOLE_X[1] - 11))   # clear of the keyhole marks
 tag = df.text(TAGLINE, TAGLINE_H, (0, 37.5), tracking=0.12)
 underline = sbox(logo.bounds[0], 42.6, logo.bounds[2], 43.6)
-back = [logo, tag, underline,
-        df.dim((-52, 40.8), (52, 40.8), -10, f"{KEYHOLE_X[1] - KEYHOLE_X[0]:.0f}"),    # keyhole spacing
-        df.dim((-XI + 0.6, 74.4), (XI - 0.6, 74.4), -2.8, f"{2*XI:.0f}", ext=False),  # inside width
-        df.leader((55.6, 49.6), (58.3, 53.4), "Ø9", h=3.0)]
-for x in KEYHOLE_X:                                          # centre marks, clear of the slot above
-    c = np.array((x, KEYHOLE_Y))
-    back += [df.line(c + (5.5, 0), c + (8.3, 0)), df.line(c - (5.5, 0), c - (8.3, 0)), df.line(c - (0, 5.5), c - (0, 8.3))]
-back = unary_union(back).intersection(sbox(-XI + 0.3, HEEL_R + 1.3, XI - 0.3, H - T - 0.4))
-art_black.append(slab(back, -INLAY, 0.05, (0, 0, T), X, Y, Z))
+brand = unary_union([logo, tag, underline])
+back_face = sbox(-XI, HEEL_R + 1.3, XI, H - T - 0.4)                # the flat of the back wall, wall to wall
 
-# --- side plates (x = +/-W/2): the side elevation, dimensioned ----------------
-# view: looking at the side, y up; from the -x side z runs right, from +x it runs left
-
-
-def side_view(s):
-    """The side drawing in view coordinates; s = +1 for the -x side, -1 for +x."""
-    V = lambda z, y: (s*z, y)
-    va = lambda deg: np.degrees(np.arctan2(np.sin(np.radians(deg)), s*np.cos(np.radians(deg))))
-    vertex = (DEPTH, EDGE_T)                                 # where the mouth line meets the edge
-    mouth = np.degrees(np.arctan2(H - EDGE_T, LIP - DEPTH))  # direction up the mouth line
-    a0, a1 = mouth + 2.5, 178
-    if s < 0:
-        a0, a1 = 180 - a1, 180 - a0
-    g = [df.dim(V(1.2, 2*c45 + 2), V(1.2, H - 1.2), -s*4, f"{H:.0f}"),         # height
-         df.dim(V(22, 1.3), V(DEPTH - 1.2, 1.3), s*4, f"{DEPTH:.0f}"),         # depth to the cutting edge
-         df.radius(V(HEEL_R, HEEL_R), HEEL_R, va(225), f"R{HEEL_R:.0f}"),       # heel
-         df.chain(V(10, HEEL_R), V(44, HEEL_R)), df.chain(V(HEEL_R, 9), V(HEEL_R, 44)),
-         df.angle(V(*vertex), 16, a0, a1, f"{180 - mouth:.0f}°"),               # mouth line to the floor
-         df.line(V(40, EDGE_T), V(DEPTH - 1.2, EDGE_T), df.LW*0.85)]
-    face = affinity.scale(Polygon(OUTER), s, 1, origin=(0, 0)).buffer(-0.9)
-    return unary_union(g).intersection(face)
-
-
-art_black.append(slab(side_view(1), -INLAY_V, 0.05, (-W/2, 0, 0), Z, Y, -X))
-art_black.append(slab(side_view(-1), -INLAY_V, 0.05, (W/2, 0, 0), -Z, Y, X))
-
-# --- top of the bucket (y = H): a ruler across the full width -----------------
-# view: looking down from in front, x right and the wall at the top (b = -z)
-ears_clear = unary_union([sbox(sg*15, -30, sg*37, 5) for sg in (-1, 1)])
-face_top = sbox(-W/2 + 0.7, -LIP + 0.7, W/2 - 0.7, -0.7).difference(ears_clear)
-ruler = [df.line((-W/2 + 0.7, -LIP + 1.1), (W/2 - 0.7, -LIP + 1.1))]
-for k in range(1, int(W // 5)):
-    x = -W/2 + 5*k
-    ruler.append(df.line((x, -LIP + 1.1), (x, -LIP + (6.0 if k % 2 == 0 else 3.6))))
-    if k % 2 == 0:
-        num = df.text(f"{5*k}", 3.0, (x, -4.2))
-        if face_top.contains(num.buffer(0.4)):
-            ruler.append(num)
-art_black.append(slab(unary_union(ruler).intersection(face_top), -INLAY_V, 0.05, (0, H, 0), X, -Z, Y))
-
-# --- the side plates' front edges, along the mouth: tick marks every 5 mm -----
-mlen = np.hypot(H - EDGE_T, DEPTH - LIP)
-mu = np.array((0, H - EDGE_T, LIP - DEPTH)) / mlen          # up the mouth line
-mn = np.array((0, DEPTH - LIP, H - EDGE_T)) / mlen          # its outward normal
-for sg in (-1, 1):
-    ticks = [df.line((5*k, sg*(W/2 - 0.6)), (5*k, sg*(W/2 - (3.6 if k % 2 == 0 else 2.2)))) for k in range(1, int(mlen // 5))]
-    art_black.append(slab(unary_union(ticks), -INLAY, 0.05, (0, EDGE_T, DEPTH), mu, X, mn))
-
-# --- underneath (y = 0): a title block ----------------------------------------
-# view: looking up at the underside, x right and the cutting edge at the top (b = z)
-z0, z1 = HEEL_R + 1.2, DEPTH - PLATE_FULL - 0.8             # flat, and yellow (the black plate starts at z1)
-xa, xb, zm = -42, 36, (z0 + z1)/2
-tb = [df.frame(-W/2 + 1.2, z0 + 0.4, W/2 - 1.2, z1 - 0.4),
-      df.line((xa, z0 + 0.4), (xa, z1 - 0.4)), df.line((xb, z0 + 0.4), (xb, z1 - 0.4)),
-      df.line((xa, zm), (W/2 - 1.2, zm)),
-      df.text(LOGO, 7.0, ((-W/2 + xa)/2, zm), max_w=26),
-      df.text("EXCAVATOR BUCKET KEY HOLDER", 3.0, ((xa + xb)/2, (zm + z1)/2), max_w=xb - xa - 4),
-      df.text(TAGLINE, 3.0, ((xa + xb)/2, (z0 + zm)/2), max_w=xb - xa - 4),
-      df.text("SCALE 1:1", 3.0, ((xb + W/2)/2, (zm + z1)/2), max_w=W/2 - xb - 5),
-      df.text("DWG KH-02 REV B", 2.8, ((xb + W/2)/2, (z0 + zm)/2), max_w=W/2 - xb - 5)]
-art_black.append(slab(unary_union(tb).intersection(sbox(-W/2 + 0.5, z0, W/2 - 0.5, z1)), -INLAY_V, 0.05, (0, 0, 0), X, Z, -Y))
-
-# --- cutting-edge plate, top: tooth pitch and notes, yellow on black ----------
+# the two faces every style uses: the cutting-edge plate's top (yellow on black)
 # view: looking down into the bucket, x right and the wall at the top (b = -z)
 gaps = [(TEETH_X[i] + STRAP_W + 1.2, TEETH_X[i + 1] - STRAP_W - 1.2) for i in range(N_TEETH - 1)]
-notes = ["Ø2 PIN", f"{EDGE_T:.0f} THK", f"{TOOTH_TILT:.0f}° TILT", f"{N_TEETH} PLCS"]
-edge_art = []
-for (ga, gb), note in zip(gaps, notes):
-    edge_art.append(df.dim((ga + 0.4, -48), (gb - 0.4, -48), 0, f"{pitch:.0f}", h=3.0, ext=False))
-    edge_art.append(df.text(note, 2.8, ((ga + gb)/2, -37.5), max_w=gb - ga - 1.5))
-plate_face = sbox(-XI + 2, -(DEPTH - 3.5), XI - 2, -(DEPTH - PLATE_BACK + 4))
-edge_cols = slab(unary_union(edge_art).intersection(plate_face), -1, 40, (0, 0, 0), X, -Z, Y)
+strap_clear = unary_union([sbox(x - STRAP_W - 1.2, -DEPTH, x + STRAP_W + 1.2, -(DEPTH - PLATE_BACK + 5.6)) for x in TEETH_X])
+plate_face = sbox(-XI + 1.5, -(DEPTH - 3.5), XI - 1.5, -(DEPTH - PLATE_BACK + 0.8)).difference(strap_clear)
+
+
+def side_face(s):
+    return affinity.scale(Polygon(OUTER), s, 1, origin=(0, 0)).buffer(-0.35)
+
+
+if ART == "topo":
+    # --- topographic contour lines: black on the yellow, yellow on the black ----
+    holes = unary_union([sbox(x - 7, KEYHOLE_Y - 7, x + 7, KEYHOLE_Y + 16) for x in KEYHOLE_X])
+    keep_clear = unary_union([brand.buffer(6).buffer(-3.4), holes])   # closed up, so no lines in the C's mouth
+    inner = back_face.buffer(-2.5)
+    back = unary_union([brand, topo.terrain(inner.bounds, SEED).intersection(inner).difference(keep_clear)])
+    art_black.append(slab(back, -INLAY, 0.05, (0, 0, T), X, Y, Z))
+    for s, seed, origin, A, C in ((1, SEED + 2, (-W/2, 0, 0), Z, -X), (-1, SEED + 1, (W/2, 0, 0), -Z, X)):
+        f = side_face(s).buffer(-2.2)
+        art_black.append(slab(topo.terrain(f.bounds, seed).intersection(f), -INLAY_V, 0.05, origin, A, Y, C))
+    pf = plate_face.buffer(-0.5)
+    edge_art = topo.terrain(pf.bounds, SEED + 3, step=3.0).intersection(pf)
+else:
+    # --- an engineering drawing of the part, every number a true dimension -----
+    # Each arrow lands on the feature it measures: where a span can't be drawn on
+    # the surface whole, it's split at a datum (the heel's centre), the way a
+    # drawing does it, rather than drawn short with the overall number on it.
+    hx = KEYHOLE_X[1]
+    head = np.array((hx, KEYHOLE_Y)) + (SCREW_HEAD/2 + 0.3)*np.array((np.cos(np.pi/4), np.sin(np.pi/4)))   # just off the edge: touching it pinches the inlay to a line
+    back = [brand,
+            df.dim((KEYHOLE_X[0], KEYHOLE_Y - 5.2), (hx, KEYHOLE_Y - 5.2), -10, f"{hx - KEYHOLE_X[0]:.0f}"),  # keyhole centres
+            df.dim((-XI, 74.4), (XI, 74.4), -2.8, f"{2*XI:.0f}", ext=False),                              # wall to wall
+            df.leader(head, head + (2.8, 3.8), f"Ø{SCREW_HEAD:.0f}", h=3.0)]                               # keyhole head
+    for x in KEYHOLE_X:                                          # centre marks, clear of the slot above
+        c = np.array((x, KEYHOLE_Y))
+        back += [df.line(c + (5.5, 0), c + (8.3, 0)), df.line(c - (5.5, 0), c - (8.3, 0)), df.line(c - (0, 5.5), c - (0, 8.3))]
+    art_black.append(slab(unary_union(back).intersection(back_face), -INLAY, 0.05, (0, 0, T), X, Y, Z))
+
+    # side plates (x = +/-W/2): the side elevation
+    # view: looking at the side, y up; from the -x side z runs right, from +x it runs left
+    def side_view(s):
+        """The side drawing in view coordinates; s = +1 for the -x side, -1 for +x."""
+        V = lambda z, y: (s*z, y)
+        va = lambda deg: np.degrees(np.arctan2(np.sin(np.radians(deg)), s*np.cos(np.radians(deg))))
+        mouth = np.degrees(np.arctan2(H - EDGE_T, LIP - DEPTH))  # direction up the mouth line
+        a0, a1 = mouth + 2.5, 178
+        if s < 0:
+            a0, a1 = 180 - a1, 180 - a0
+        zc = 5.0                                                 # where the height dimension runs
+        g = [df.radius(V(HEEL_R, HEEL_R), HEEL_R, va(247.5), f"R{HEEL_R:.0f}"),     # heel radius, to mid-arc
+             # heel centre lines; the horizontal one runs out to the height dimension as its extension line
+             df.chain(V(zc - 1.5, HEEL_R), V(44, HEEL_R)), df.chain(V(HEEL_R, 6.8), V(HEEL_R, 44)),
+             # heel centre to the cutting edge, along the flat bottom: R26 + 32 = 58 deep
+             df.dim(V(HEEL_R, 0), V(DEPTH, 0), s*4.2, f"{DEPTH - HEEL_R:.0f}"),
+             # heel centre up to the top: 26 + 54 = 80 high
+             df.dim(V(zc, HEEL_R), V(zc, H), 0, f"{H - HEEL_R:.0f}", ext=False),
+             df.angle(V(DEPTH, EDGE_T), 16, a0, a1, f"{180 - mouth:.0f}°"),                # mouth line to the floor
+             df.line(V(40, EDGE_T), V(DEPTH, EDGE_T), df.LW*0.85)]                            # its reference line
+        return unary_union(g).intersection(side_face(s))
+
+    art_black.append(slab(side_view(1), -INLAY_V, 0.05, (-W/2, 0, 0), Z, Y, -X))
+    art_black.append(slab(side_view(-1), -INLAY_V, 0.05, (W/2, 0, 0), -Z, Y, X))
+
+    # top of the bucket (y = H): a ruler across the full width, 0 at the left end
+    # view: looking down from in front, x right and the wall at the top (b = -z)
+    ears_clear = unary_union([sbox(sg*15, -30, sg*37, 5) for sg in (-1, 1)])
+    face_top = sbox(-W/2 + 0.3, -LIP + 0.3, W/2 - 0.3, -0.7).difference(ears_clear)
+    ruler = [df.line((-W/2, -LIP + 1.1), (W/2, -LIP + 1.1))]
+    for k in range(1, int(W // 5)):
+        x = -W/2 + 5*k
+        ruler.append(df.line((x, -LIP + 1.1), (x, -LIP + (6.0 if k % 2 == 0 else 3.6))))
+        if k % 2 == 0:
+            num = df.text(f"{5*k}", 3.0, (x, -4.2))
+            if face_top.contains(num.buffer(0.4)):
+                ruler.append(num)
+    art_black.append(slab(unary_union(ruler).intersection(face_top), -INLAY_V, 0.05, (0, H, 0), X, -Z, Y))
+
+    # the side plates' front edges: a tick every 5 mm up the mouth line from the cutting edge
+    mlen = np.hypot(H - EDGE_T, DEPTH - LIP)
+    mu = np.array((0, H - EDGE_T, LIP - DEPTH)) / mlen          # up the mouth line
+    mn = np.array((0, DEPTH - LIP, H - EDGE_T)) / mlen          # its outward normal
+    for sg in (-1, 1):
+        ticks = [df.line((5*k, sg*(W/2 - 0.6)), (5*k, sg*(W/2 - (3.6 if k % 2 == 0 else 2.2)))) for k in range(1, int(mlen // 5))]
+        art_black.append(slab(unary_union(ticks), -INLAY, 0.05, (0, EDGE_T, DEPTH), mu, X, mn))
+
+    # underneath (y = 0): a title block
+    # view: looking up at the underside, x right and the cutting edge at the top (b = z)
+    z0, z1 = HEEL_R + 1.2, DEPTH - PLATE_FULL - 0.8             # flat, and yellow (the black plate starts at z1)
+    xa, xb, zm = -42, 36, (z0 + z1)/2
+    tb = [df.frame(-W/2 + 1.2, z0 + 0.4, W/2 - 1.2, z1 - 0.4),
+          df.line((xa, z0 + 0.4), (xa, z1 - 0.4)), df.line((xb, z0 + 0.4), (xb, z1 - 0.4)),
+          df.line((xa, zm), (W/2 - 1.2, zm)),
+          df.text(LOGO, 7.0, ((-W/2 + xa)/2, zm), max_w=26),
+          df.text("EXCAVATOR BUCKET KEY HOLDER", 3.0, ((xa + xb)/2, (zm + z1)/2), max_w=xb - xa - 4),
+          df.text(TAGLINE, 3.0, ((xa + xb)/2, (z0 + zm)/2), max_w=xb - xa - 4),
+          df.text("SCALE 1:1", 3.0, ((xb + W/2)/2, (zm + z1)/2), max_w=W/2 - xb - 5),
+          df.text("DWG KH-02 REV C", 2.8, ((xb + W/2)/2, (z0 + zm)/2), max_w=W/2 - xb - 5)]
+    art_black.append(slab(unary_union(tb).intersection(sbox(-W/2 + 0.5, z0, W/2 - 0.5, z1)), -INLAY_V, 0.05, (0, 0, 0), X, Z, -Y))
+
+    # cutting-edge plate: tooth pitch, centre to centre, in the strip behind the straps
+    zp = DEPTH - PLATE_BACK + 3.2                                 # behind where the straps start
+    edge_art = [df.dim((TEETH_X[i], -(zp + 1.6)), (TEETH_X[i + 1], -(zp + 1.6)), 1.8, f"{pitch:.0f}", h=2.6)
+                for i in range(N_TEETH - 1)]
+    notes = [f"Ø{PIN_D:.0f} PIN", f"{EDGE_T:.0f} THK", f"{TOOTH_TILT:.0f}° TILT", f"{N_TEETH} PLCS"]
+    edge_art += [df.text(n, 3.0, ((ga + gb)/2, -44), max_w=gb - ga - 1.5) for (ga, gb), n in zip(gaps, notes)]
+    pitch_strip = sbox(-XI + 1.5, -(DEPTH - PLATE_BACK + 5.6), XI - 1.5, -(DEPTH - PLATE_BACK + 0.8))
+    edge_art = unary_union(edge_art).intersection(plate_face.union(pitch_strip))
+
+edge_cols = slab(edge_art, -1, 40, (0, 0, 0), X, -Z, Y)
 # the plate's top here is the sloping floor, y = floor_y(z): keep INLAY under it
 za, zb = DEPTH - PLATE_BACK, DEPTH
 skin = side_prism([(za, floor_y(za) - INLAY_V), (zb, floor_y(zb) - INLAY_V), (zb, floor_y(zb) + 0.05), (za, floor_y(za) + 0.05)], -XI, XI)
