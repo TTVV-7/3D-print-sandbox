@@ -16,6 +16,7 @@ The parts are made by `src/logocard.py`, the same code as the NFC logo cards.
 | `wd_logo_keychain` | The site's current mark as a keychain in relief: the ocean lowest, the continents a step above it, the road lifted off the world, its lane dashes standing up out of it, and the car above them, with its windows set into its top ([side view](previews/wd_logo_keychain_side.png)). Steps 0.4 / 0.8 / 1.2 / 1.5 / 1.8 mm over a 3 mm body (`RELIEF` in `designs.py`). Ring tab top left. Print it **back down** | 55 × 54 × 4.8 mm |
 | `wd_coaster_logo` | The site's current mark as the coaster: the globe with its continents, the road down the front of it with the car, and the orbit ring, die-cut to that shape. The globe stands 1.2 mm above the road and keylines, so the mug sits on it ([side view](previews/wd_coaster_logo_side.png)). Print it **back down** (as exported), not face down: the raised globe is the top | 110 × 107 × 4.8 mm |
 | `wd_coaster_badge` | WORLD DRIVE over the top, worlddrive.app underneath, yellow rim | Ø90 × 4 mm |
+| `wd_globe_spinner` | A fidget spinner round a standard 608 skateboard bearing: three blue globes on the arms and a yellow road circling through them, lane dashes and a car on it ([side view](previews/wd_globe_spinner_side.png)). Made by `worlddrive/spinner.py`, not `designs.py`. Bearing hole 22.2 mm, a press fit in PETG (`BEARING_HOLE`). Print face up. With `wd_spinner_caps`: two 19 mm finger caps that clip into the bearing from either side | 74 × 72 × 7 mm |
 
 ## Colours: four filaments, one AMS
 
