@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from shapely.geometry import Point, box
+from shapely.geometry import Point, Polygon, box
 from shapely.ops import unary_union
 
 HERE = Path(__file__).resolve().parent
@@ -68,7 +68,9 @@ def rounded(x0, y0, x1, y1, r):
 
 def along_y(poly, depth):
     """A shape drawn as (x, z) made solid along y, from -depth/2 to depth/2."""
-    m = cards.prisms([poly], -depth / 2, depth)[0]
+    polys = [g for g in getattr(poly, "geoms", [poly]) if g.geom_type == "Polygon" and not g.is_empty]
+    meshes = cards.prisms(polys, -depth / 2, depth)
+    m = meshes[0] if len(meshes) == 1 else trimesh.util.concatenate(meshes)
     m.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, (1, 0, 0)))
     return m
 
@@ -86,12 +88,33 @@ def slab(x0, x1, y0, y1, z0, z1):
     return cards.prisms([box(x0, y0, x1, y1)], z0, z1 - z0)[0]
 
 
-def shells(m):
-    """The lid shell and the body shell, as they sit on the case."""
+def shells(m, design="plain"):
+    """The lid shell and the body shell, as they sit on the case, with `design`'s raised ribs
+    (DESIGNS) on the outside."""
     inner, outer = pebble(m, FIT), pebble(m, FIT + WALL)
     shell = cards.boolean("difference", [outer, inner])
     big = m["w"] + 10
     split = m["h"] - m["seam"]
+    pattern = DESIGNS[design]["pattern"](m) if DESIGNS[design]["pattern"] else None
+    if pattern is not None:
+        # The ribs: the pattern where it meets a skin RIB thick on the outside, off the floor (so
+        # the case stands flat), clear of the seam (so the lid still closes), the light and the
+        # badge.
+        skin = cards.boolean("difference", [pebble(m, FIT + WALL + RIB), pebble(m, FIT + WALL - 0.2)])
+        keep_off = [slab(-big, big, -big, big, -10, 2.0),
+                    slab(-big, big, -big, big, split - SEAM_GAP / 2 - 0.6, split + SEAM_GAP / 2 + 0.6)]
+        if DESIGNS[design]["badge"]:
+            clear = along_y(Point(0, pocket_z(m)).buffer(BADGE_D / 2 + 1.2, 96), 8)
+            keep_off.append(clear.apply_translation((0, -m["d"] / 2 - 4, 0)))
+        if m["light"] is not None:
+            clear = along_y(Point(0, split - m["light"]).buffer(LIGHT_D / 2 + 1.0, 48), 8)
+            keep_off.append(clear.apply_translation((0, -m["d"] / 2 - 4, 0)))
+        ribs = cards.boolean("intersection", [skin, pattern])
+        ribs = cards.boolean("difference", [ribs, *keep_off])
+        cut = DESIGNS[design].get("grooves")
+        if cut:
+            ribs = cards.boolean("difference", [ribs, cut(m)])
+        shell = cards.boolean("union", [shell, ribs])
     lid = cards.boolean("intersection", [shell, slab(-big, big, -big, big, split + SEAM_GAP / 2, m["h"] + 10)])
     body = cards.boolean("intersection", [shell, slab(-big, big, -big, big, -10, split - SEAM_GAP / 2)])
     cuts = [
@@ -108,11 +131,113 @@ def shells(m):
         z, (tall, deep) = m["lanyard"], LANYARD
         cuts.append(slab(m["w"] / 2 - 4, m["w"] / 2 + 5, -deep / 2, deep / 2, z - tall / 2, z + tall / 2))
     # The badge's pocket, in the middle of the body's front, under the light.
-    pz = pocket_z(m)
-    pocket = along_y(Point(0, pz).buffer(BADGE_D / 2 + 0.15, 96), 2 * POCKET)
-    cuts.append(pocket.apply_translation((0, -m["d"] / 2 - FIT - WALL, 0)))
+    if DESIGNS[design]["badge"]:
+        pz = pocket_z(m)
+        pocket = along_y(Point(0, pz).buffer(BADGE_D / 2 + 0.15, 96), 2 * POCKET)
+        cuts.append(pocket.apply_translation((0, -m["d"] / 2 - FIT - WALL, 0)))
     body = cards.boolean("difference", [body, *cuts])
     return lid, body
+
+
+# ------------------------------------------------------------ the designs ---
+
+RIB, RIB_W = 0.6, 1.2       # how far the ribs stand off the case, and how wide (three TPU lines)
+
+
+def walls(m):
+    return m["w"] + 20, m["d"] + 20, m["h"] + 20
+
+
+def grid(m):
+    """The globe grid: parallels round the case, and meridians up its sides and across the lid,
+    meeting in the middle of the top like lines of longitude at a pole."""
+    L, D, H = walls(m)
+    split = m["h"] - m["seam"]
+    out = []
+    for k in (0.24, 0.5):                       # parallels on the body (the lid has its meridians)
+        z = split * k * 2 if k == 0.5 else split * 0.3
+        out.append(slab(-L, L, -D, D, z - RIB_W / 2, z + RIB_W / 2))
+    for a in np.radians(np.arange(0, 180, 30)):
+        s = cards.prisms([box(-L, -RIB_W / 2, L, RIB_W / 2)], -10, H)[0]
+        s.apply_transform(trimesh.transformations.rotation_matrix(a, (0, 0, 1)))
+        out.append(s)
+    return trimesh.util.concatenate(out)
+
+
+def topo(m):
+    """Topo map: contour lines of two hills, over the front and the back."""
+    w, h = m["w"], m["h"]
+    hills = [((-0.18 * w, 0.62 * h), 0.42 * w, 0.7), ((0.26 * w, 0.28 * h), 0.36 * w, 2.1)]
+    step, rings = 3.0, []
+
+    def hill(c, r, phase, k):
+        t = np.linspace(0, 2 * np.pi, 160, endpoint=False)
+        rr = (r - k * step) * (1 + 0.10 * np.sin(3 * t + phase) + 0.05 * np.sin(5 * t + 2 * phase))
+        return Polygon(np.column_stack([c[0] + rr * np.cos(t), c[1] + 0.8 * rr * np.sin(t)])).buffer(0) if r - k * step > 2.0 else None
+
+    for k in range(12):
+        level = [hill(c, r, ph, k) for c, r, ph in hills]
+        level = [p for p in level if p is not None and not p.is_empty]
+        if not level:
+            break
+        rings.append(unary_union(level).boundary.buffer(RIB_W / 2, quad_segs=8))
+    lines = unary_union(rings).intersection(box(-w, -2, w, h + 2))
+    return along_y(lines, m["d"] + 20)
+
+
+def road_line(m):
+    w, h = m["w"], m["h"]
+    from designs import bezier
+    return bezier([(0.42 * w, h + 3), (0.30 * w, 0.55 * h), (-0.55 * w, 0.62 * h), (-0.52 * w, -2)], 200)
+
+
+ROAD_W = 7.0
+
+
+def road(m):
+    """The road: down from the lid's top right and across the front, round to the bottom left,
+    the car on it at the front."""
+    from designs import car, ribbon
+    pts = road_line(m)
+    strip = ribbon(pts, ROAD_W, ROAD_W)
+    t = int(len(pts) * 0.42)
+    d = pts[t + 1] - pts[t - 1]
+    shell = car(tuple(pts[t]), np.degrees(np.arctan2(d[1], d[0])), 0.55).buffer(0.4)
+    front = along_y(strip.union(shell), m["d"] + 20)
+    return front
+
+
+def road_grooves(m):
+    """The road's lane dashes, cut back into it, and the car's outline, so the car reads."""
+    from designs import car, dashes
+    pts = road_line(m)
+    lane = dashes(pts, ROAD_W, ROAD_W, period=7.0, on=0.5, thick=0.1, least=0.6)
+    t = int(len(pts) * 0.42)
+    d = pts[t + 1] - pts[t - 1]
+    shell = car(tuple(pts[t]), np.degrees(np.arctan2(d[1], d[0])), 0.55)
+    outline = shell.buffer(0.4).difference(shell)
+    lane = lane.difference(shell.buffer(1.5))
+    cut = along_y(unary_union([lane, outline]), m["d"] + 20)
+    # only through the ribs' top half, so the grooves are shallow
+    return cards.boolean("difference", [cut, pebble(m, FIT + WALL + RIB / 2)])
+
+
+DESIGNS = {
+    "plain": dict(name="Plain", pattern=None, badge=True, stripe=True),
+    "grid": dict(name="Globe grid", pattern=grid, badge=True, stripe=True),
+    "topo": dict(name="Topo map", pattern=topo, badge=True, stripe=True),
+    "road": dict(name="Road wrap", pattern=road, grooves=road_grooves, badge=False, stripe=False),
+}
+
+# The colourways in two TPUs: one colour; the lid in the second colour (two prints, no colour
+# change at all); or a band round the body in it (a colour change between layers, never within
+# one, so no stringing). STRIPE is the band's height, mm, centred on the body's middle.
+COLOURWAYS = ("mono", "lid", "stripe")
+STRIPE = 5.0
+
+
+def stripe_z(m):
+    return (m["h"] - m["seam"]) * 0.5
 
 
 def pocket_z(m):
@@ -140,8 +265,8 @@ def badge():
     return logocard.finish(dict(name="", label="wd_airpods_badge", card=0, groups=groups, assembled=np.eye(4)))
 
 
-def part(mesh, label):
-    return logocard.finish(dict(name="", label=label, card=0, groups=[dict(slot="body", element="body", face="body", mesh=mesh)],
+def part(mesh, label, slot="body"):
+    return logocard.finish(dict(name="", label=label, card=0, groups=[dict(slot=slot, element="body", face="body", mesh=mesh)],
                                 assembled=np.eye(4)))
 
 
@@ -161,27 +286,59 @@ def main(which):
 
     for key in which:
         m = MODELS[key]
-        lid, body = shells(m)
-        # As they print: the lid upside down (its top on the bed), the body standing on its floor.
-        lid_flat = lid.copy()
-        lid_flat.apply_transform(trimesh.transformations.rotation_matrix(np.pi, (1, 0, 0)))
-        lid_flat.apply_translation((0, 0, -lid_flat.bounds[0][2]))
-        parts = [part(lid_flat, f"wd_airpods_{key}_lid"), part(body.copy().apply_translation((0, 0, -body.bounds[0][2])), f"wd_airpods_{key}_body")]
-        (out_dir / f"wd_airpods_{key}_case.3mf").write_bytes(export(parts, PALETTE))
-        cards.plate(parts).export(out_dir / f"wd_airpods_{key}_case.stl")
+        for design, spec in DESIGNS.items():
+            lid, body = shells(m, design)
+            big = m["w"] + 10
+            for colourway in COLOURWAYS:
+                if colourway == "stripe" and not spec["stripe"]:
+                    continue
+                # The lid: its own colour in the "lid" colourway (the second TPU, "secondary").
+                lid_slot = "secondary" if colourway == "lid" else "body"
+                body_groups = [dict(slot="body", element="body", face="body", mesh=body)]
+                if colourway == "stripe":
+                    z = stripe_z(m)
+                    band = slab(-big, big, -big, big, z - STRIPE / 2, z + STRIPE / 2)
+                    body_groups = [dict(slot="body", element="body", face="body", mesh=cards.boolean("difference", [body, band])),
+                                   dict(slot="secondary", element="logo", face="front", mesh=cards.boolean("intersection", [body, band]))]
+                name = f"wd_airpods_{key}_{design}_{colourway}"
+                lid_part = part(lid, f"{name}_lid", lid_slot)
+                body_part = logocard.finish(dict(name="", label=f"{name}_body", card=0, groups=body_groups, assembled=np.eye(4)))
+                # As they print: the lid upside down (its top on the bed), the body on its floor.
+                flip = trimesh.transformations.rotation_matrix(np.pi, (1, 0, 0))
+                flip[2, 3] = lid.bounds[1][2]
+                lift = np.eye(4)
+                lift[2, 3] = -body.bounds[0][2]
+                printed = [moved(lid_part, flip), moved(body_part, lift)]
+                (out_dir / f"{name}.3mf").write_bytes(export(printed, TPU_PALETTE))
+                if colourway == "mono":
+                    cards.plate(logocard.weld(printed)).export(out_dir / f"{name}.stl")
 
-        # On the case, with the badge in its pocket, seen from the front.
-        on = np.eye(4)
-        on[:3, :3] = trimesh.transformations.rotation_matrix(-np.pi / 2, (1, 0, 0))[:3, :3]
-        on[:3, 3] = (0, -m["d"] / 2 - FIT - WALL + POCKET - BADGE_T, pocket_z(m))
-        shown = [part(lid, "lid"), part(body, "body"), b]
-        mesh, cols = render.coloured(shown, PALETTE, [np.eye(4), np.eye(4), on])
-        render.render(mesh, prev_dir / f"wd_airpods_{key}_case.png", elev=12, azim=-90, zoom=1.25, colours=cols, bg=bg)
-        render.render(mesh, prev_dir / f"wd_airpods_{key}_case_angle.png", elev=28, azim=-55, zoom=1.25, colours=cols, bg=bg)
-        x0, y0, z0 = np.minimum(lid.bounds[0], body.bounds[0])
-        x1, y1, z1 = np.maximum(lid.bounds[1], body.bounds[1])
-        print(f"{m['name']}: case {x1 - x0:.1f} x {z1 - z0:.1f} x {y1 - y0:.1f} mm (w x h x d), "
-              f"lid {m['seam'] - SEAM_GAP / 2:.1f} mm, badge at {pocket_z(m):.1f} mm up")
+                # On the case, the badge in its pocket, seen from the front and from an angle.
+                shown, moves = [lid_part, body_part], [np.eye(4), np.eye(4)]
+                if spec["badge"]:
+                    on = np.eye(4)
+                    on[:3, :3] = trimesh.transformations.rotation_matrix(-np.pi / 2, (1, 0, 0))[:3, :3]
+                    on[:3, 3] = (0, -m["d"] / 2 - FIT - WALL + POCKET - BADGE_T, pocket_z(m))
+                    shown.append(b)
+                    moves.append(on)
+                mesh, cols = render.coloured(shown, SHOWN_PALETTE, moves)
+                render.render(mesh, prev_dir / f"{name}.png", elev=24, azim=-58, zoom=1.25, colours=cols, bg=bg)
+            print(f"{m['name']}: {spec['name']} done")
+
+
+def moved(p, matrix):
+    """The part with each colour's mesh moved by `matrix`."""
+    groups = []
+    for g in p["groups"]:
+        mesh = g["mesh"].copy()
+        mesh.apply_transform(matrix)
+        groups.append({**g, "mesh": mesh})
+    return logocard.finish({**p, "groups": groups})
+
+
+# The two TPUs: navy, and yellow as the second ("secondary"); the badge is PETG (PALETTE).
+TPU_PALETTE = (NAVY, WHITE, BLUE, YELLOW)
+SHOWN_PALETTE = TPU_PALETTE
 
 
 if __name__ == "__main__":
