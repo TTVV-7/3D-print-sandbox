@@ -192,6 +192,7 @@ def road_line(m):
 
 
 ROAD_W = 7.0
+CAR_AT = 0.66       # how far along the road the car is: clear of the status light
 
 
 def road(m):
@@ -200,7 +201,7 @@ def road(m):
     from designs import car, ribbon
     pts = road_line(m)
     strip = ribbon(pts, ROAD_W, ROAD_W)
-    t = int(len(pts) * 0.42)
+    t = int(len(pts) * CAR_AT)
     d = pts[t + 1] - pts[t - 1]
     shell = car(tuple(pts[t]), np.degrees(np.arctan2(d[1], d[0])), 0.55).buffer(0.4)
     front = along_y(strip.union(shell), m["d"] + 20)
@@ -212,7 +213,7 @@ def road_grooves(m):
     from designs import car, dashes
     pts = road_line(m)
     lane = dashes(pts, ROAD_W, ROAD_W, period=7.0, on=0.5, thick=0.1, least=0.6)
-    t = int(len(pts) * 0.42)
+    t = int(len(pts) * CAR_AT)
     d = pts[t + 1] - pts[t - 1]
     shell = car(tuple(pts[t]), np.degrees(np.arctan2(d[1], d[0])), 0.55)
     outline = shell.buffer(0.4).difference(shell)
